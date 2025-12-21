@@ -38,14 +38,13 @@ struct GameState
 	std::vector<GameObject> foregroundTiles;
 	std::vector<GameObject> bullets;
 	int playerIndex; // player game object
-	bool showColliders = false; // debugging
 	SDL_FRect mapViewport; // track player using viewport
 	float bg2Scroll, bg3Scroll, bg4Scroll;
+	bool debugMode;
 
 	GameState(const SDLState& state)
 	{
 		playerIndex = -1;
-		showColliders = false;
 		mapViewport = SDL_FRect{
 			.x = 0,
 			.y = 0,
@@ -53,6 +52,7 @@ struct GameState
 			.h = static_cast<float>(state.logH)
 		};
 		bg2Scroll = bg3Scroll = bg4Scroll = 0;
+		debugMode = false;
 	}
 
 	GameObject& player() { return layers[LAYER_IDX_CHARACTERS][playerIndex]; }
@@ -180,17 +180,16 @@ int main(int argc, char *argv[])
 				}
 				case SDL_EVENT_KEY_DOWN:
 				{
-					// added for collision debugging (here because it affects entire game state)
-					if (event.key.scancode == SDL_SCANCODE_F1)
-					{
-						gs.showColliders = !gs.showColliders;
-					}
 					handleKeyInput(state, gs, gs.player(), event.key.scancode, true);
 					break;
 				}
 				case SDL_EVENT_KEY_UP:
 				{
 					handleKeyInput(state, gs, gs.player(), event.key.scancode, false);
+					if (event.key.scancode == SDL_SCANCODE_F1)
+					{
+						gs.debugMode = !gs.debugMode;
+					}
 					break;
 				}
 			}
@@ -272,31 +271,12 @@ int main(int argc, char *argv[])
 			SDL_RenderTexture(state.renderer, obj.texture, nullptr, &dst);
 		}
 
-		// draw collision boxes if enabled over current textures
-		if (gs.showColliders)
+		if (gs.debugMode)
 		{
-
-			for (auto& layer : gs.layers)
-			{
-				for (GameObject& obj : layer)
-				{
-					// collision debugging box
-					SDL_FRect collisionBox{
-						.x = obj.position.x + obj.collider.x,
-						.y = obj.position.y + obj.collider.y,
-						.w = obj.collider.w,
-						.h = obj.collider.h
-					};
-
-						SDL_SetRenderDrawColor(state.renderer, 255, 0, 0, 255);
-						SDL_RenderRect(state.renderer, &collisionBox);
-				}
-			}
+			// display some debug info (state)
+			SDL_SetRenderDrawColor(state.renderer, 255, 255, 255, 255);
+			SDL_RenderDebugText(state.renderer, 5, 5, std::format("S {}, B: {}, G: {}", static_cast<int>(gs.player().data.player.state), gs.bullets.size(), gs.player().grounded).c_str());
 		}
-
-		// display some debug info (state)
-		SDL_SetRenderDrawColor(state.renderer, 255, 255, 255, 255);
-		SDL_RenderDebugText(state.renderer, 5, 5, std::format("S {}, B: {}, G: {}", static_cast<int>(gs.player().data.player.state), gs.bullets.size(), gs.player().grounded).c_str());
 
 		// swap buffers and present
 		SDL_RenderPresent(state.renderer);
@@ -374,6 +354,20 @@ void drawObject(const SDLState& state, GameState& gs, GameObject& obj, float wid
 
 	SDL_FlipMode flipMode = obj.direction == -1 ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE;
 	SDL_RenderTextureRotated(state.renderer, obj.texture, &src, &dst, 0, nullptr, flipMode);
+
+	if (gs.debugMode)
+	{
+		SDL_FRect rectA{
+		.x = obj.position.x + obj.collider.x - gs.mapViewport.x,
+		.y = obj.position.y + obj.collider.y,
+		.w = obj.collider.w,
+		.h = obj.collider.h
+		};
+		SDL_SetRenderDrawBlendMode(state.renderer, SDL_BLENDMODE_BLEND);
+		SDL_SetRenderDrawColor(state.renderer, 255, 0, 0, 150);
+		SDL_RenderFillRect(state.renderer, &rectA);
+		SDL_SetRenderDrawBlendMode(state.renderer, SDL_BLENDMODE_NONE);
+	}
 }
 
 void update(const SDLState& state, GameState& gs, Resources& res, GameObject& obj, float deltaTime)
