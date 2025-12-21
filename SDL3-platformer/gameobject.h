@@ -47,8 +47,9 @@ struct GameObject
 	int currentAnimation;
 	SDL_Texture* texture;
 	bool dynamic; // to denote what objects to be affected by gravity
+	SDL_FRect collider; // defines x and y coordinates relative to our TILE AND width and height of COLLIDABLE area of sprite 
 
-	GameObject() : data{.level = LevelData()}
+	GameObject() : data{ .level = LevelData() }, collider{ 0 }
 	{
 		type = ObjectType::level;
 		direction = 1; // dictates whether the player goes left or right (-1 or 1, respectively)
