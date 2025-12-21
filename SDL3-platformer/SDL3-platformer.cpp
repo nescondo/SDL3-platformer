@@ -37,6 +37,7 @@ struct GameState
 	int playerIndex; // player game object
 	bool showColliders = false; // debugging
 	SDL_FRect mapViewport; // track player using viewport
+	float bg2Scroll, bg3Scroll, bg4Scroll;
 
 	GameState(const SDLState& state)
 	{
@@ -48,6 +49,7 @@ struct GameState
 			.w = static_cast<float>(state.logW),
 			.h = static_cast<float>(state.logH)
 		};
+		bg2Scroll = bg3Scroll = bg4Scroll = 0;
 	}
 
 	GameObject& player() { return layers[LAYER_IDX_CHARACTERS][playerIndex]; }
@@ -61,7 +63,7 @@ struct Resources {
 	std::vector<Animation> playerAnims; // holds all player animations
 
 	std::vector<SDL_Texture *> textures; // vector holding pointers to SDL_Textures
-	SDL_Texture *texIdle, *texRun, *texBrick, *texGrass, *texGround, *texPanel, *texSlide;
+	SDL_Texture *texIdle, *texRun, *texBrick, *texGrass, *texGround, *texPanel, *texSlide, *texBg1, *texBg2, *texBg3, *texBg4;
 
 	SDL_Texture* loadTexture(SDL_Renderer *renderer, const std::string& filepath) // returns SDL_Texture pointers -> holds reference to filepath to the texture we wish to load
 	{
@@ -85,6 +87,10 @@ struct Resources {
 		texGrass = loadTexture(state.renderer, "data/tiles/grass.png");
 		texPanel = loadTexture(state.renderer, "data/tiles/panel.png");
 		texGround = loadTexture(state.renderer, "data/tiles/ground.png");
+		texBg1 = loadTexture(state.renderer, "data/bg/bg_layer1.png");
+		texBg2 = loadTexture(state.renderer, "data/bg/bg_layer2.png");
+		texBg3 = loadTexture(state.renderer, "data/bg/bg_layer3.png");
+		texBg4 = loadTexture(state.renderer, "data/bg/bg_layer4.png");
 	}
 
 	void unload()
@@ -103,6 +109,7 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 void createTiles(const SDLState& state, GameState& gs, const Resources& res);
 void checkCollision(const SDLState& state, GameState& gs, Resources& res, GameObject& a, GameObject& b, float deltaTime);
 void handleKeyInput(const SDLState& state, GameState& gs, GameObject& obj, SDL_Scancode key, bool keyDown);
+void drawParallaxBackground(SDL_Renderer* renderer, SDL_Texture* texture, float xVelocity, float& scrollPos, float scrollFactor, float deltaTime);
 
 int main(int argc, char *argv[])
 {
@@ -188,6 +195,12 @@ int main(int argc, char *argv[])
 		// perform drawing commands
 		SDL_SetRenderDrawColor(state.renderer, 20, 10, 30, 255);
 		SDL_RenderClear(state.renderer);
+
+		// draw background images
+		SDL_RenderTexture(state.renderer, res.texBg1, nullptr, nullptr);
+		drawParallaxBackground(state.renderer, res.texBg4, gs.player().velocity.x, gs.bg4Scroll, 0.075f, deltaTime);
+		drawParallaxBackground(state.renderer, res.texBg3, gs.player().velocity.x, gs.bg3Scroll, 0.150f, deltaTime);
+		drawParallaxBackground(state.renderer, res.texBg2, gs.player().velocity.x, gs.bg2Scroll, 0.3f, deltaTime);
 
 		// draw all objects
 		for (auto& layer : gs.layers)
@@ -619,4 +632,22 @@ void handleKeyInput(const SDLState& state, GameState& gs, GameObject& obj, SDL_S
 			}
 		}
 	}
+}
+
+void drawParallaxBackground(SDL_Renderer* renderer, SDL_Texture* texture, float xVelocity, float& scrollPos, float scrollFactor, float deltaTime)
+{
+	scrollPos -= xVelocity * scrollFactor * deltaTime;
+	if (scrollPos <= -texture->w)
+	{
+		scrollPos = 0;
+	}
+
+	SDL_FRect dst{
+		.x = scrollPos,
+		.y = 30,
+		.w = texture->w * 2.0f,
+		.h = static_cast<float>(texture->h)
+	};
+
+	SDL_RenderTextureTiled(renderer, texture, nullptr, 1, &dst);
 }
