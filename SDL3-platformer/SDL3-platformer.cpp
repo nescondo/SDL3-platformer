@@ -373,7 +373,7 @@ void drawObject(const SDLState& state, GameState& gs, GameObject& obj, float wid
 void update(const SDLState& state, GameState& gs, Resources& res, GameObject& obj, float deltaTime)
 {
 	// gravity
-	if (obj.dynamic)
+	if (obj.dynamic && !obj.grounded)
 	{
 		obj.velocity += glm::vec2(0, 500) * deltaTime; // downward force per frame
 	}
@@ -591,7 +591,7 @@ void collisionResponse(const SDLState& state, GameState& gs, Resources& res, SDL
 					// collision detection when on the ground was triggering on jump within the same frame, causing jump to cancel
 					else if (objA.velocity.y < 0) // going up
 					{
-						SDL_Log("Upward collision check: rectC.h=%.2f, threshold check=%s",
+						/*SDL_Log("Upward collision check: rectC.h=%.2f, threshold check=%s",
 							rectC.h, (rectC.h > JUMP_THRESHOLD) ? "PASS" : "FAIL");
 
 						if (rectC.h > JUMP_THRESHOLD)
@@ -599,9 +599,9 @@ void collisionResponse(const SDLState& state, GameState& gs, Resources& res, SDL
 							SDL_Log("CANCELING JUMP - hit ceiling");
 							objA.position.y += rectC.h;
 							objA.velocity.y = 0;
-						}
-						/*objA.position.y += rectC.h;
-						objA.velocity.y = 0;*/
+						}*/
+						objA.position.y += rectC.h;
+						objA.velocity.y = 0;
 					}
 				}
 				break;
