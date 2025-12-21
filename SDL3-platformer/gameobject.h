@@ -10,10 +10,17 @@ enum class PlayerState
 	idle, running, jumping
 };
 
+enum class BulletState
+{
+	moving, colliding, inactive
+};
+
 struct PlayerData
 {
 	PlayerState state;
-	PlayerData()
+	Timer weaponTimer;
+
+	PlayerData() : weaponTimer(0.1f)
 	{
 		state = PlayerState::idle;
 	}
@@ -23,17 +30,26 @@ struct LevelData {};
 
 struct EnemyData {};
 
+struct BulletData
+{
+	BulletState state;
+	BulletData() : state(BulletState::moving)
+	{
+	}
+};
+
 union ObjectData
 {
 	PlayerData player;
 	LevelData level;
 	EnemyData enemy;
+	BulletData bullet;
 };
 
 // Use to differentiate objects within the game
 enum class ObjectType
 {
-	player, level, enemy
+	player, level, enemy, bullet
 };
 
 struct GameObject

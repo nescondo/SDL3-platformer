@@ -25,5 +25,5 @@ public:
 	bool isTimeout() const { return timeout; }
 	float getTimeout() const { return time; }
 	float getLength() const { return length; }
-	void reset() { time = 0; }
+	void reset() { time = 0; timeout = false; }
 };

@@ -36,6 +36,7 @@ struct GameState
 	std::array<std::vector<GameObject>, 2> layers;  // array (of known amount of vectors) of vectors (unknown amount of GameObjects) with a size of 2
 	std::vector<GameObject> backgroundTiles;
 	std::vector<GameObject> foregroundTiles;
+	std::vector<GameObject> bullets;
 	int playerIndex; // player game object
 	bool showColliders = false; // debugging
 	SDL_FRect mapViewport; // track player using viewport
@@ -64,8 +65,12 @@ struct Resources {
 	const int ANIM_PLAYER_SLIDE = 2;
 	std::vector<Animation> playerAnims; // holds all player animations
 
+	const int ANIM_BULLET_MOVING = 0;
+	const int ANIM_BULLET_HIT = 1;
+	std::vector<Animation> bulletAnims;
+
 	std::vector<SDL_Texture *> textures; // vector holding pointers to SDL_Textures
-	SDL_Texture *texIdle, *texRun, *texBrick, *texGrass, *texGround, *texPanel, *texSlide, *texBg1, *texBg2, *texBg3, *texBg4;
+	SDL_Texture *texIdle, *texRun, *texBrick, *texGrass, *texGround, *texPanel, *texSlide, *texBg1, *texBg2, *texBg3, *texBg4, *texBullet, *texBulletHit;
 
 	SDL_Texture* loadTexture(SDL_Renderer *renderer, const std::string& filepath) // returns SDL_Texture pointers -> holds reference to filepath to the texture we wish to load
 	{
@@ -82,6 +87,10 @@ struct Resources {
 		playerAnims[ANIM_PLAYER_RUN] = Animation(4, 0.5f);
 		playerAnims[ANIM_PLAYER_SLIDE] = Animation(1, 1.0f);
 
+		bulletAnims.resize(2);
+		bulletAnims[ANIM_BULLET_MOVING] = Animation(4, 0.05f);
+		bulletAnims[ANIM_BULLET_HIT] = Animation(4, 0.15f);
+
 		texIdle = loadTexture(state.renderer, "data/idle.png");
 		texRun = loadTexture(state.renderer, "data/run.png");
 		texSlide = loadTexture(state.renderer, "data/slide.png");
@@ -93,6 +102,8 @@ struct Resources {
 		texBg2 = loadTexture(state.renderer, "data/bg/bg_layer2.png");
 		texBg3 = loadTexture(state.renderer, "data/bg/bg_layer3.png");
 		texBg4 = loadTexture(state.renderer, "data/bg/bg_layer4.png");
+		texBullet = loadTexture(state.renderer, "data/bullet.png");
+		texBulletHit = loadTexture(state.renderer, "data/bullet_hit.png");
 	}
 
 	void unload()
@@ -106,7 +117,7 @@ struct Resources {
 
 bool initialize(SDLState& state);
 void cleanup(SDLState& state);
-void drawObject(const SDLState& state, GameState& gs, GameObject& obj, float deltaTime);
+void drawObject(const SDLState& state, GameState& gs, GameObject& obj, float width, float height, float deltaTime);
 void update(const SDLState& state, GameState& gs, Resources& res, GameObject& obj, float deltaTime);
 void createTiles(const SDLState& state, GameState& gs, const Resources& res);
 void checkCollision(const SDLState& state, GameState& gs, Resources& res, GameObject& a, GameObject& b, float deltaTime);
@@ -191,6 +202,17 @@ int main(int argc, char *argv[])
 			}
 		}
 
+		// update bullets
+		for (GameObject& bullet : gs.bullets)
+		{
+			update(state, gs, res, bullet, deltaTime);
+			// update the animation
+			if (bullet.currentAnimation != -1)
+			{
+				bullet.animations[bullet.currentAnimation].step(deltaTime);
+			}
+		}
+
 		// calculate viewport position
 		gs.mapViewport.x = (gs.player().position.x + TILE_SIZE / 2) - gs.mapViewport.w / 2;
 
@@ -221,8 +243,13 @@ int main(int argc, char *argv[])
 		{
 			for (GameObject& obj : layer)
 			{
-					drawObject(state, gs, obj, deltaTime);
+					drawObject(state, gs, obj, TILE_SIZE, TILE_SIZE, deltaTime);
 			}
+		}
+
+		for (GameObject& bullet : gs.bullets)
+		{
+			drawObject(state, gs, bullet, bullet.collider.w, bullet.collider.h, deltaTime);
 		}
 
 		// draw foreground tiles
@@ -301,6 +328,7 @@ bool initialize(SDLState &state)
 		cleanup(state);
 		initSuccess = false;
 	}
+	SDL_SetRenderVSync(state.renderer, 1);
 
 	// configure presentation (allows game assets loaded to scale to any resolution)
 	SDL_SetRenderLogicalPresentation(state.renderer, state.logW, state.logH, SDL_LOGICAL_PRESENTATION_LETTERBOX);
@@ -316,25 +344,24 @@ void cleanup(SDLState &state)
 	SDL_Quit();
 }
 
-void drawObject(const SDLState& state, GameState& gs, GameObject& obj, float deltaTime)
+void drawObject(const SDLState& state, GameState& gs, GameObject& obj, float width, float height, float deltaTime)
 {
 	// idle.png contains multiple images - this is to isolate each one
-	const float spriteSize = 32;
 	float srcX = obj.currentAnimation != -1
-		? obj.animations[obj.currentAnimation].currentFrame() * spriteSize : 0.0f;
+		? obj.animations[obj.currentAnimation].currentFrame() * width : 0.0f;
 	SDL_FRect src{
 		.x = srcX,
 		.y = 0,
-		.w = spriteSize,
-		.h = spriteSize
+		.w = width,
+		.h = height
 	};
 
 	// where to draw this sprite (destination)
 	SDL_FRect dst{
 		.x = obj.position.x - gs.mapViewport.x,
 		.y = obj.position.y,
-		.w = spriteSize,
-		.h = spriteSize
+		.w = width,
+		.h = height
 	};
 
 	SDL_FlipMode flipMode = obj.direction == -1 ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE;
@@ -364,6 +391,9 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 			obj.direction = currentDirection;
 		}
 
+		Timer& weaponTimer = obj.data.player.weaponTimer;
+		weaponTimer.step(deltaTime);
+
 		switch (obj.data.player.state)
 		{
 			case PlayerState::idle:
@@ -388,6 +418,42 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 						{
 							obj.velocity.x += amount;
 						}
+					}
+				}
+				if (state.keys[SDL_SCANCODE_J])
+				{
+					if (weaponTimer.isTimeout())
+					{
+						weaponTimer.reset();
+
+						// spawn some bullets
+						GameObject bullet;
+						bullet.type = ObjectType::bullet;
+						bullet.direction = gs.player().direction;
+						bullet.texture = res.texBullet;
+						bullet.currentAnimation = res.ANIM_BULLET_MOVING;
+						bullet.collider = SDL_FRect{
+							.x = 0,
+							.y = 0,
+							.w = static_cast<float>(res.texBullet->h),
+							.h = static_cast<float>(res.texBullet->h)
+						};
+						bullet.velocity = glm::vec2(
+							obj.velocity.x + 600.0f * obj.direction,
+							0
+						);
+						bullet.animations = res.bulletAnims;
+						
+						// adjust bullet start position (using LERP)
+						const float left = 4; // 0 + 4 = 4 (left margin)
+						const float right = 24; // 32 - 8 = 24 (right margin)
+						const float t = (obj.direction + 1) / 2.0f; // reulsts in a value 0..1
+						const float xOffset = left + right * t; // LERP between left and right based on direction
+						bullet.position = glm::vec2(
+							obj.position.x + xOffset,
+							obj.position.y + TILE_SIZE / 2 + 1
+						);
+						gs.bullets.push_back(bullet);
 					}
 				}
 				obj.texture = res.texIdle;
