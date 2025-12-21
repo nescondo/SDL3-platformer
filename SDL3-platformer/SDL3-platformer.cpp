@@ -35,11 +35,15 @@ struct GameState
 	// std::array good for a finite number of objects, vector good for an unknown amount of objects
 	std::array<std::vector<GameObject>, 2> layers;  // array (of known amount of vectors) of vectors (unknown amount of GameObjects) with a size of 2
 	int playerIndex; // player game object
+	bool showColliders = false;
 
 	GameState()
 	{
-		playerIndex = 0;
+		playerIndex = -1;
+		showColliders = false;
 	}
+
+	GameObject& player() { return layers[LAYER_IDX_CHARACTERS][playerIndex]; }
 };
 
 // Manages game resources
@@ -88,6 +92,7 @@ void drawObject(const SDLState& state, GameState& gs, GameObject& obj, float del
 void update(const SDLState& state, GameState& gs, Resources& res, GameObject& obj, float deltaTime);
 void createTiles(const SDLState& state, GameState& gs, const Resources& res);
 void checkCollision(const SDLState& state, GameState& gs, Resources& res, GameObject& a, GameObject& b, float deltaTime);
+void handleKeyInput(const SDLState& state, GameState& gs, GameObject& obj, SDL_Scancode key, bool keyDown);
 
 int main(int argc, char *argv[])
 {
@@ -135,6 +140,21 @@ int main(int argc, char *argv[])
 					state.height = event.window.data2;
 					break;
 				}
+				case SDL_EVENT_KEY_DOWN:
+				{
+					// added for collision debugging (here because it affects entire game state)
+					if (event.key.scancode == SDL_SCANCODE_F1)
+					{
+						gs.showColliders = !gs.showColliders;
+					}
+					handleKeyInput(state, gs, gs.player(), event.key.scancode, true);
+					break;
+				}
+				case SDL_EVENT_KEY_UP:
+				{
+					handleKeyInput(state, gs, gs.player(), event.key.scancode, false);
+					break;
+				}
 			}
 		}
 
@@ -161,7 +181,29 @@ int main(int argc, char *argv[])
 		{
 			for (GameObject& obj : layer)
 			{
-				drawObject(state, gs, obj, deltaTime);
+					drawObject(state, gs, obj, deltaTime);
+			}
+		}
+
+		// draw collision boxes if enabled over current textures
+		if (gs.showColliders)
+		{
+
+			for (auto& layer : gs.layers)
+			{
+				for (GameObject& obj : layer)
+				{
+					// collision debugging box
+					SDL_FRect collisionBox{
+						.x = obj.position.x + obj.collider.x,
+						.y = obj.position.y + obj.collider.y,
+						.w = obj.collider.w,
+						.h = obj.collider.h
+					};
+
+						SDL_SetRenderDrawColor(state.renderer, 255, 0, 0, 255);
+						SDL_RenderRect(state.renderer, &collisionBox);
+				}
 			}
 		}
 
@@ -337,7 +379,9 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 
 void collisionResponse(const SDLState& state, GameState& gs, Resources& res, SDL_FRect& rectA, SDL_FRect& rectB, SDL_FRect& rectC, GameObject& objA, GameObject& objB, float deltaTime)
 {
-	// object we are checking
+	// this constant ensures that if rectC's height is even present, we know that an intersection between 2 objects has occured
+	const float JUMP_THRESHOLD = 2.0f; // to allow the player to still jump w/o constantly colliding with the bottom frame
+	// object we are checking - should fix this in the future to not rely on threshold
 	if (objA.type == ObjectType::player)
 	{
 		// object it is colliding with
@@ -364,12 +408,23 @@ void collisionResponse(const SDLState& state, GameState& gs, Resources& res, SDL
 					if (objA.velocity.y > 0) // going down
 					{
 						objA.position.y -= rectC.h;
+						objA.velocity.y = 0;
 					}
+					// collision detection when on the ground was triggering on jump within the same frame, causing jump to cancel
 					else if (objA.velocity.y < 0) // going up
 					{
-						objA.position.y += rectC.h;
+						SDL_Log("Upward collision check: rectC.h=%.2f, threshold check=%s",
+							rectC.h, (rectC.h > JUMP_THRESHOLD) ? "PASS" : "FAIL");
+
+						if (rectC.h > 2.0f)
+						{
+							SDL_Log("CANCELING JUMP - hit ceiling");
+							objA.position.y += rectC.h;
+							objA.velocity.y = 0;
+						}
+						/*objA.position.y += rectC.h;
+						objA.velocity.y = 0;*/
 					}
-					objA.velocity.y = 0;
 				}
 				break;
 			}
@@ -414,7 +469,7 @@ void createTiles(const SDLState& state, GameState& gs, const Resources& res)
 		6 - Brick
 	*/
 	short map[MAP_ROWS][MAP_COLS] = {
-		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -466,8 +521,39 @@ void createTiles(const SDLState& state, GameState& gs, const Resources& res)
 						.w = 10, .h = 26
 					};
 					gs.layers[LAYER_IDX_CHARACTERS].push_back(player);
+					gs.playerIndex = gs.layers[LAYER_IDX_CHARACTERS].size() - 1;
 					break;
 				}
+			}
+		}
+	}
+	assert(gs.playerIndex != -1);
+}
+
+void handleKeyInput(const SDLState& state, GameState& gs, GameObject& obj, SDL_Scancode key, bool keyDown)
+{
+	const float JUMP_FORCE = -200.0f;
+	if (obj.type == ObjectType::player)
+	{
+		switch (obj.data.player.state)
+		{
+			case PlayerState::idle:
+			{
+				if (key == SDL_SCANCODE_K && keyDown)
+				{
+					obj.data.player.state = PlayerState::jumping;
+					obj.velocity.y += JUMP_FORCE;
+				}
+				break;
+			}
+			case PlayerState::running:
+			{
+				if (key == SDL_SCANCODE_K && keyDown)
+				{
+					obj.data.player.state = PlayerState::jumping;
+					obj.velocity.y += JUMP_FORCE;
+				}
+				break;
 			}
 		}
 	}
