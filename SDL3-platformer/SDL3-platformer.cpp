@@ -572,6 +572,21 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 		EnemyData& d = obj.data.enemy;
 		switch (d.state)
 		{
+			case EnemyState::shambling:
+			{
+				glm::vec2 playerDir = gs.player().position - obj.position;
+				if (glm::length(playerDir) < 100)
+				{
+					currentDirection = playerDir.x < 0 ? -1 : 1;
+					obj.acceleration = glm::vec2(30, 0);
+				}
+				else
+				{
+					obj.acceleration = glm::vec2(0);
+					obj.velocity.x = 0;
+				}
+				break;
+			}
 			case EnemyState::damaged:
 			{
 				if (obj.data.enemy.damagedTimer.step(deltaTime))
@@ -584,6 +599,7 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 			}
 			case EnemyState::dead:
 			{
+				obj.velocity.x = 0;
 				if (obj.currentAnimation != -1 &&
 					obj.animations[obj.currentAnimation].isDone())
 				{
@@ -697,6 +713,14 @@ void collisionResponse(const SDLState& state, GameState& gs, Resources& res, SDL
 			case ObjectType::level:
 			{
 				genericResponse();
+				break;
+			}
+			case ObjectType::enemy:
+			{
+				if (objB.data.enemy.state != EnemyState::dead)
+				{
+					objA.velocity = glm::vec2(100, 0) * -objA.direction;
+				}
 				break;
 			}
 		}
@@ -862,6 +886,7 @@ void createTiles(const SDLState& state, GameState& gs, const Resources& res)
 							.w = 12,
 							.h = 28
 						};
+						o.maxSpeedX = 15;
 						o.dynamic = true;
 						gs.layers[LAYER_IDX_CHARACTERS].push_back(o);
 						break;
