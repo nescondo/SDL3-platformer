@@ -419,9 +419,11 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 						.w = static_cast<float>(res.texBullet->h),
 						.h = static_cast<float>(res.texBullet->h)
 					};
+					const int yVariation = 40;
+					const float yVelocity = SDL_rand(yVariation) - yVariation / 2.0f;
 					bullet.velocity = glm::vec2(
 						obj.velocity.x + 600.0f * obj.direction,
-						0
+						yVelocity
 					);
 					bullet.maxSpeedX = 1000.0f;
 					bullet.animations = res.bulletAnims;
