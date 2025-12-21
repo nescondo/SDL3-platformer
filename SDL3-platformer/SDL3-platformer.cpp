@@ -244,6 +244,11 @@ void drawObject(const SDLState& state, GameState& gs, GameObject& obj, float del
 
 void update(const SDLState& state, GameState& gs, Resources& res, GameObject& obj, float deltaTime)
 {
+	// gravity
+	if (obj.dynamic)
+	{
+		obj.velocity += glm::vec2(0, 500) * deltaTime; // downward force per frame
+	}
 	if (obj.type == ObjectType::player)
 	{
 		float currentDirection = 0;
@@ -311,8 +316,10 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 		}
 
 		// add velocity to position
-		obj.position += obj.velocity * deltaTime;
+		//obj.position += obj.velocity * deltaTime;
 	}
+	// add velocity to position
+	obj.position += obj.velocity * deltaTime;
 }
 
 void createTiles(const SDLState& state, GameState& gs, const Resources& res)
@@ -372,6 +379,7 @@ void createTiles(const SDLState& state, GameState& gs, const Resources& res)
 					player.currentAnimation = res.ANIM_PLAYER_IDLE;
 					player.acceleration = glm::vec2(300, 0);
 					player.maxSpeedX = 100;
+					player.dynamic = true;
 					gs.layers[LAYER_IDX_CHARACTERS].push_back(player);
 					break;
 				}

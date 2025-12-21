@@ -46,6 +46,7 @@ struct GameObject
 	std::vector<Animation> animations;
 	int currentAnimation;
 	SDL_Texture* texture;
+	bool dynamic; // to denote what objects to be affected by gravity
 
 	GameObject() : data{.level = LevelData()}
 	{
@@ -54,5 +55,6 @@ struct GameObject
 		maxSpeedX = 0; // max velocity in the X-axis
 		position = velocity = acceleration = glm::vec2(0);
 		currentAnimation = -1; // no animation at the moment (-1)
+		dynamic = false;
 	}
 };
