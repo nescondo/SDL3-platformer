@@ -377,9 +377,9 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 	{
 		obj.velocity += glm::vec2(0, 500) * deltaTime; // downward force per frame
 	}
+	float currentDirection = 0;
 	if (obj.type == ObjectType::player)
 	{
-		float currentDirection = 0;
 		if (state.keys[SDL_SCANCODE_A])
 		{
 			currentDirection += -1;
@@ -388,11 +388,6 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 		{
 			currentDirection += 1;
 		}
-		if (currentDirection)
-		{
-			obj.direction = currentDirection;
-		}
-
 		Timer& weaponTimer = obj.data.player.weaponTimer;
 		weaponTimer.step(deltaTime);
 		const auto handleShooting = [&state, &gs, &res, &obj, &weaponTimer](
@@ -423,6 +418,7 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 						obj.velocity.x + 600.0f * obj.direction,
 						0
 					);
+					bullet.maxSpeedX = 1000.0f;
 					bullet.animations = res.bulletAnims;
 
 					// adjust bullet start position (using LERP)
@@ -434,7 +430,22 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 						obj.position.x + xOffset,
 						obj.position.y + TILE_SIZE / 2 + 1
 					);
-					gs.bullets.push_back(bullet);
+
+					// look for an inactive slot and overwrite the bullet
+					bool foundInactive = false;
+					for (int i = 0; i < gs.bullets.size() && !foundInactive; i++)
+					{
+						if (gs.bullets[i].data.bullet.state == BulletState::inactive)
+						{
+							foundInactive = true;
+							gs.bullets[i] = bullet;
+						}
+					}
+					// if no inactive slot was found, push a new bullet
+					if (!foundInactive)
+					{
+						gs.bullets.push_back(bullet);
+					}
 				}
 			}
 			else
@@ -498,18 +509,29 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 				break;
 			}
 		}
-
-		// add acceleration to velocity
-		obj.velocity += currentDirection * obj.acceleration * deltaTime; // acceleration per frame
-
-		// clamps player speed
-		if (std::abs(obj.velocity.x) > obj.maxSpeedX)
+	}
+	else if (obj.type == ObjectType::bullet)
+	{
+		if (obj.position.x - gs.mapViewport.x < 0 || // left edge
+			obj.position.x - gs.mapViewport.x > state.logW || //right edge
+			obj.position.y - gs.mapViewport.y < 0 || // top edge
+			obj.position.y - gs.mapViewport.y > state.logH) // bottom edge
 		{
-			obj.velocity.x = currentDirection * obj.maxSpeedX;
+			obj.data.bullet.state = BulletState::inactive;
 		}
+	}
 
-		// add velocity to position
-		//obj.position += obj.velocity * deltaTime;
+	if (currentDirection)
+	{
+		obj.direction = currentDirection;
+	}
+	// add acceleration to velocity
+	obj.velocity += currentDirection * obj.acceleration * deltaTime; // acceleration per frame
+
+	// clamps player speed
+	if (std::abs(obj.velocity.x) > obj.maxSpeedX)
+	{
+		obj.velocity.x = currentDirection * obj.maxSpeedX;
 	}
 	// add velocity to position
 	obj.position += obj.velocity * deltaTime;
@@ -524,22 +546,26 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 			{
 				checkCollision(state, gs, res, obj, objB, deltaTime);
 
-				// grounded sensor
-				SDL_FRect sensor{
-					.x = obj.position.x + obj.collider.x,
-					.y = obj.position.y + obj.collider.y + obj.collider.h,
-					.w = obj.collider.w,
-					.h = 1
-				};
-				SDL_FRect rectB{
-					.x = objB.position.x + objB.collider.x,
-					.y = objB.position.y + objB.collider.y,
-					.w = objB.collider.w,
-					.h = objB.collider.h
-				};
-				if (SDL_HasRectIntersectionFloat(&sensor, &rectB))
+				if (objB.type == ObjectType::level)
 				{
-					foundGround = true;
+					// grounded sensor
+					SDL_FRect sensor{
+						.x = obj.position.x + obj.collider.x,
+						.y = obj.position.y + obj.collider.y + obj.collider.h,
+						.w = obj.collider.w,
+						.h = 1
+					};
+					SDL_FRect rectB{
+						.x = objB.position.x + objB.collider.x,
+						.y = objB.position.y + objB.collider.y,
+						.w = objB.collider.w,
+						.h = objB.collider.h
+					};
+					SDL_FRect rectC{ 0 };
+					if (SDL_GetRectIntersectionFloat(&sensor, &rectB, &rectC)) // DO NOT USE SDL_HasRectIntersectionFloat - seems to still have issues with collisions
+					{
+						foundGround = true;
+					}
 				}
 			}
 		}
@@ -586,23 +612,12 @@ void collisionResponse(const SDLState& state, GameState& gs, Resources& res, SDL
 					if (objA.velocity.y > 0) // going down
 					{
 						objA.position.y -= rectC.h;
-						objA.velocity.y = 0;
 					}
-					// collision detection when on the ground was triggering on jump within the same frame, causing jump to cancel
 					else if (objA.velocity.y < 0) // going up
 					{
-						/*SDL_Log("Upward collision check: rectC.h=%.2f, threshold check=%s",
-							rectC.h, (rectC.h > JUMP_THRESHOLD) ? "PASS" : "FAIL");
-
-						if (rectC.h > JUMP_THRESHOLD)
-						{
-							SDL_Log("CANCELING JUMP - hit ceiling");
-							objA.position.y += rectC.h;
-							objA.velocity.y = 0;
-						}*/
 						objA.position.y += rectC.h;
-						objA.velocity.y = 0;
 					}
+					objA.velocity.y = 0;
 				}
 				break;
 			}
