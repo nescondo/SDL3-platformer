@@ -15,6 +15,11 @@ enum class BulletState
 	moving, colliding, inactive
 };
 
+enum class EnemyState
+{
+	shambling, damaged, dead
+};
+
 struct PlayerData
 {
 	PlayerState state;
@@ -28,7 +33,16 @@ struct PlayerData
 
 struct LevelData {};
 
-struct EnemyData {};
+struct EnemyData 
+{
+	EnemyState state;
+	Timer damagedTimer;
+	int healthPoints;
+	EnemyData() : state(EnemyState::shambling), damagedTimer(0.5f)
+	{
+		healthPoints = 100;
+	}
+};
 
 struct BulletData
 {
@@ -65,8 +79,11 @@ struct GameObject
 	bool dynamic; // to denote what objects to be affected by gravity
 	bool grounded; // denote if player is on the ground
 	SDL_FRect collider; // defines x and y coordinates relative to our TILE AND width and height of COLLIDABLE area of sprite
+	Timer flashTimer; // time an object is highlighted during a flash interval
+	bool shouldFlash;
+	int spriteFrame;
 
-	GameObject() : data{ .level = LevelData() }, collider{ 0 }
+	GameObject() : data{ .level = LevelData() }, collider{ 0 }, flashTimer(0.05f)
 	{
 		type = ObjectType::level;
 		direction = 1; // dictates whether the player goes left or right (-1 or 1, respectively)
@@ -75,5 +92,7 @@ struct GameObject
 		currentAnimation = -1; // no animation at the moment (-1)
 		dynamic = false;
 		grounded = false;
+		shouldFlash = false;
+		spriteFrame = 1;
 	}
 };
