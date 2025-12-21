@@ -87,6 +87,7 @@ void cleanup(SDLState& state);
 void drawObject(const SDLState& state, GameState& gs, GameObject& obj, float deltaTime);
 void update(const SDLState& state, GameState& gs, Resources& res, GameObject& obj, float deltaTime);
 void createTiles(const SDLState& state, GameState& gs, const Resources& res);
+void checkCollision(const SDLState& state, GameState& gs, Resources& res, GameObject& a, GameObject& b, float deltaTime);
 
 int main(int argc, char *argv[])
 {
@@ -320,6 +321,81 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 	}
 	// add velocity to position
 	obj.position += obj.velocity * deltaTime;
+
+	// handle collision detection
+	for (auto& layer : gs.layers)
+	{
+		for (GameObject& objB : layer)
+		{
+			if (&obj != &objB)
+			{
+				checkCollision(state, gs, res, obj, objB, deltaTime);
+			}
+		}
+	}
+}
+
+void collisionResponse(const SDLState& state, GameState& gs, Resources& res, SDL_FRect& rectA, SDL_FRect& rectB, SDL_FRect& rectC, GameObject& objA, GameObject& objB, float deltaTime)
+{
+	// object we are checking
+	if (objA.type == ObjectType::player)
+	{
+		// object it is colliding with
+		switch (objB.type)
+		{
+			case ObjectType::level:
+			{
+				if (rectC.w < rectC.h)
+				{
+					// horizontal collision
+					if (objA.velocity.x > 0) // going right
+					{
+						objA.position.x -= rectC.w;
+					}
+					else if (objA.velocity.x < 0) // going left
+					{
+						objA.position.x += rectC.w;
+					}
+					objA.velocity.x = 0;
+				}
+				else
+				{
+					// vertical collision
+					if (objA.velocity.y > 0) // going down
+					{
+						objA.position.y -= rectC.h;
+					}
+					else if (objA.velocity.y < 0) // going up
+					{
+						objA.position.y += rectC.h;
+					}
+					objA.velocity.y = 0;
+				}
+				break;
+			}
+		}
+	}
+}
+
+void checkCollision(const SDLState& state, GameState& gs, Resources& res, GameObject& a, GameObject& b, float deltaTime)
+{
+	SDL_FRect rectA{
+		.x = a.position.x, .y = a.position.y,
+		.w = TILE_SIZE, .h = TILE_SIZE
+	};
+
+	SDL_FRect rectB{
+		.x = b.position.x, .y = b.position.y,
+		.w = TILE_SIZE, .h = TILE_SIZE
+	};
+
+	SDL_FRect rectC{ 0 };
+
+	if (SDL_GetRectIntersectionFloat(&rectA, &rectB, &rectC))
+	{
+		// found intersection, respond accordingly
+		collisionResponse(state, gs, res, rectA, rectB, rectC, a, b, deltaTime);
+	}
 }
 
 void createTiles(const SDLState& state, GameState& gs, const Resources& res)
@@ -334,8 +410,8 @@ void createTiles(const SDLState& state, GameState& gs, const Resources& res)
 		6 - Brick
 	*/
 	short map[MAP_ROWS][MAP_COLS] = {
-		4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
