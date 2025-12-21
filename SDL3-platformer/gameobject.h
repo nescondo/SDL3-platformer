@@ -47,7 +47,8 @@ struct GameObject
 	int currentAnimation;
 	SDL_Texture* texture;
 	bool dynamic; // to denote what objects to be affected by gravity
-	SDL_FRect collider; // defines x and y coordinates relative to our TILE AND width and height of COLLIDABLE area of sprite 
+	bool grounded; // denote if player is on the ground
+	SDL_FRect collider; // defines x and y coordinates relative to our TILE AND width and height of COLLIDABLE area of sprite
 
 	GameObject() : data{ .level = LevelData() }, collider{ 0 }
 	{
@@ -57,5 +58,6 @@ struct GameObject
 		position = velocity = acceleration = glm::vec2(0);
 		currentAnimation = -1; // no animation at the moment (-1)
 		dynamic = false;
+		grounded = false;
 	}
 };

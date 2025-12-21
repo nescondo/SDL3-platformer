@@ -5,7 +5,7 @@
 #include <vector>
 #include <string>
 #include <array>
-
+#include <format>
 #include "gameobject.h"
 
 using namespace std;
@@ -50,10 +50,11 @@ struct GameState
 struct Resources {
 	const int ANIM_PLAYER_IDLE = 0; // index to denote what animation to use in the animation vector
 	const int ANIM_PLAYER_RUN = 1;
+	const int ANIM_PLAYER_SLIDE = 2;
 	std::vector<Animation> playerAnims; // holds all player animations
 
 	std::vector<SDL_Texture *> textures; // vector holding pointers to SDL_Textures
-	SDL_Texture *texIdle, *texRun, *texBrick, *texGrass, *texGround, *texPanel;
+	SDL_Texture *texIdle, *texRun, *texBrick, *texGrass, *texGround, *texPanel, *texSlide;
 
 	SDL_Texture* loadTexture(SDL_Renderer *renderer, const std::string& filepath) // returns SDL_Texture pointers -> holds reference to filepath to the texture we wish to load
 	{
@@ -68,9 +69,11 @@ struct Resources {
 		playerAnims.resize(5); // resize allows us to index into the vector while 'reserve' allocates memory w/o the ability to index within the vector
 		playerAnims[ANIM_PLAYER_IDLE] = Animation(8, 1.6f);
 		playerAnims[ANIM_PLAYER_RUN] = Animation(4, 0.5f);
+		playerAnims[ANIM_PLAYER_SLIDE] = Animation(1, 1.0f);
 
 		texIdle = loadTexture(state.renderer, "data/idle.png");
 		texRun = loadTexture(state.renderer, "data/run.png");
+		texSlide = loadTexture(state.renderer, "data/slide.png");
 		texBrick = loadTexture(state.renderer, "data/tiles/brick.png");
 		texGrass = loadTexture(state.renderer, "data/tiles/grass.png");
 		texPanel = loadTexture(state.renderer, "data/tiles/panel.png");
@@ -207,6 +210,10 @@ int main(int argc, char *argv[])
 			}
 		}
 
+		// display some debug info (state)
+		SDL_SetRenderDrawColor(state.renderer, 255, 255, 255, 255);
+		SDL_RenderDebugText(state.renderer, 5, 5, std::format("State {}", static_cast<int>(gs.player().data.player.state)).c_str());
+
 		// swap buffers and present
 		SDL_RenderPresent(state.renderer);
 		prevTime = nowTime;
@@ -312,11 +319,10 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 		{
 			case PlayerState::idle:
 			{
+				// switching to running state
 				if (currentDirection)
 				{
 					obj.data.player.state = PlayerState::running;
-					obj.texture = res.texRun;
-					obj.currentAnimation = res.ANIM_PLAYER_RUN;
 				}
 				else
 				{
@@ -335,16 +341,34 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 						}
 					}
 				}
+				obj.texture = res.texIdle;
+				obj.currentAnimation = res.ANIM_PLAYER_IDLE;
 				break;
 			}
 			case PlayerState::running:
 			{
+				// switching to idle state
 				if (!currentDirection)
 				{
 					obj.data.player.state = PlayerState::idle;
-					obj.texture = res.texIdle;
-					obj.currentAnimation = res.ANIM_PLAYER_IDLE;
 				}
+				// moving in opposite direction of velocity, sliding
+				if (obj.velocity.x * obj.direction < 0 && obj.grounded)
+				{
+					obj.texture = res.texSlide;
+					obj.currentAnimation = res.ANIM_PLAYER_SLIDE;
+				}
+				else
+				{
+					obj.texture = res.texRun;
+					obj.currentAnimation = res.ANIM_PLAYER_RUN;
+				}
+				break;
+			}
+			case PlayerState::jumping:
+			{
+				obj.texture = res.texRun;
+				obj.currentAnimation = res.ANIM_PLAYER_RUN;
 				break;
 			}
 		}
@@ -365,6 +389,7 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 	obj.position += obj.velocity * deltaTime;
 
 	// handle collision detection
+	bool foundGround = false;
 	for (auto& layer : gs.layers)
 	{
 		for (GameObject& objB : layer)
@@ -372,7 +397,34 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 			if (&obj != &objB)
 			{
 				checkCollision(state, gs, res, obj, objB, deltaTime);
+
+				// grounded sensor
+				SDL_FRect sensor{
+					.x = obj.position.x + obj.collider.x,
+					.y = obj.position.y + obj.collider.y + obj.collider.h,
+					.w = obj.collider.w,
+					.h = 1
+				};
+				SDL_FRect rectB{
+					.x = objB.position.x + objB.collider.x,
+					.y = objB.position.y + objB.collider.y,
+					.w = objB.collider.w,
+					.h = objB.collider.h
+				};
+				if (SDL_HasRectIntersectionFloat(&sensor, &rectB))
+				{
+					foundGround = true;
+				}
 			}
+		}
+	}
+	if (obj.grounded != foundGround)
+	{
+		// switching grounded state
+		obj.grounded = foundGround;
+		if (foundGround && obj.type == ObjectType::player)
+		{
+			obj.data.player.state = PlayerState::running;
 		}
 	}
 }
@@ -416,7 +468,7 @@ void collisionResponse(const SDLState& state, GameState& gs, Resources& res, SDL
 						SDL_Log("Upward collision check: rectC.h=%.2f, threshold check=%s",
 							rectC.h, (rectC.h > JUMP_THRESHOLD) ? "PASS" : "FAIL");
 
-						if (rectC.h > 2.0f)
+						if (rectC.h > JUMP_THRESHOLD)
 						{
 							SDL_Log("CANCELING JUMP - hit ceiling");
 							objA.position.y += rectC.h;
