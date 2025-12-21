@@ -1,0 +1,381 @@
+﻿#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+#include <SDL3_image/SDL_image.h>
+#include "SDL3-platformer.h"
+#include <vector>
+#include <string>
+#include <array>
+
+#include "gameobject.h"
+
+using namespace std;
+
+// SDLState struct to reference a global window and renderer
+struct SDLState
+{
+	SDL_Window *window;
+	SDL_Renderer *renderer;
+	int width, height, logW, logH;
+	const bool* keys;
+
+	SDLState() : keys(SDL_GetKeyboardState(nullptr)) // an array of booleans which are indexed by SDL scancodes to check if a key is pressed
+	{
+	}
+};
+
+// constants representing our layers within the GameState
+const size_t LAYER_IDX_LEVEL = 0;
+const size_t LAYER_IDX_CHARACTERS = 1;
+const int MAP_ROWS = 5;
+const int MAP_COLS = 50;
+const int TILE_SIZE = 32;
+
+struct GameState
+{
+	// std::array good for a finite number of objects, vector good for an unknown amount of objects
+	std::array<std::vector<GameObject>, 2> layers;  // array (of known amount of vectors) of vectors (unknown amount of GameObjects) with a size of 2
+	int playerIndex; // player game object
+
+	GameState()
+	{
+		playerIndex = 0;
+	}
+};
+
+// Manages game resources
+struct Resources {
+	const int ANIM_PLAYER_IDLE = 0; // index to denote what animation to use in the animation vector
+	const int ANIM_PLAYER_RUN = 1;
+	std::vector<Animation> playerAnims; // holds all player animations
+
+	std::vector<SDL_Texture *> textures; // vector holding pointers to SDL_Textures
+	SDL_Texture *texIdle, *texRun, *texBrick, *texGrass, *texGround, *texPanel;
+
+	SDL_Texture* loadTexture(SDL_Renderer *renderer, const std::string& filepath) // returns SDL_Texture pointers -> holds reference to filepath to the texture we wish to load
+	{
+		SDL_Texture *tex = IMG_LoadTexture(renderer, filepath.c_str()); // SDL_Texture = loaded onto GPU, SDL_Surface = loaded onto system memory; loadTexture() is a C API, thus why we use a c_str()
+		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST); // SDL_SetTextureScaleMode = change most recent texture scaling method, must do this for every texture if you want consistent scaling
+		textures.push_back(tex);
+		return tex;
+	}
+
+	void load(SDLState& state) // define animations, load textures, sound files, music, etc.
+	{
+		playerAnims.resize(5); // resize allows us to index into the vector while 'reserve' allocates memory w/o the ability to index within the vector
+		playerAnims[ANIM_PLAYER_IDLE] = Animation(8, 1.6f);
+		playerAnims[ANIM_PLAYER_RUN] = Animation(4, 0.5f);
+
+		texIdle = loadTexture(state.renderer, "data/idle.png");
+		texRun = loadTexture(state.renderer, "data/run.png");
+		texBrick = loadTexture(state.renderer, "data/tiles/brick.png");
+		texGrass = loadTexture(state.renderer, "data/tiles/grass.png");
+		texPanel = loadTexture(state.renderer, "data/tiles/panel.png");
+		texGround = loadTexture(state.renderer, "data/tiles/ground.png");
+	}
+
+	void unload()
+	{
+		for (SDL_Texture* tex : textures) // For Each loop, going through each texture pointer in our textures vector
+		{
+			SDL_DestroyTexture(tex);
+		}
+	}
+};
+
+bool initialize(SDLState& state);
+void cleanup(SDLState& state);
+void drawObject(const SDLState& state, GameState& gs, GameObject& obj, float deltaTime);
+void update(const SDLState& state, GameState& gs, Resources& res, GameObject& obj, float deltaTime);
+void createTiles(const SDLState& state, GameState& gs, const Resources& res);
+
+int main(int argc, char *argv[])
+{
+	// initializing state
+	SDLState state;
+	state.width = 800;
+	state.height = 600;
+	state.logW = 640;
+	state.logH = 320;
+
+	if (!initialize(state))
+	{
+		return 1;
+	}
+
+	// load game assets
+	Resources res;
+	res.load(state);
+
+	// setup game data
+	GameState gs;
+	createTiles(state, gs, res);
+	uint64_t prevTime = SDL_GetTicks();
+
+	// start game loop
+	bool running = true;
+	while (running)
+	{
+		uint64_t nowTime = SDL_GetTicks(); // gets time (milliseconds) since we've initialize SDL - this is NOT to be used raw, but normalized with reference to how much time has passed between an event
+		float deltaTime = (nowTime - prevTime) / 1000.0f; // converts delta time (current frame total time minus previous frame total time) to seconds
+		// queue of events
+		SDL_Event event{ 0 };
+		while (SDL_PollEvent(&event)) // SDL_PollEvent - poll to check status of event queue
+		{
+			switch (event.type)
+			{
+				case SDL_EVENT_QUIT:
+				{
+					running = false;
+					break;
+				}
+				case SDL_EVENT_WINDOW_RESIZED:
+				{
+					state.width = event.window.data1;
+					state.height = event.window.data2;
+					break;
+				}
+			}
+		}
+
+		// update all objects
+		for (auto& layer : gs.layers)
+		{
+			for (GameObject& obj : layer)
+			{
+				update(state, gs, res, obj, deltaTime);
+				// update the animation
+				if (obj.currentAnimation != -1)
+				{
+					obj.animations[obj.currentAnimation].step(deltaTime);
+				}
+			}
+		}
+
+		// perform drawing commands
+		SDL_SetRenderDrawColor(state.renderer, 20, 10, 30, 255);
+		SDL_RenderClear(state.renderer);
+
+		// draw all objects
+		for (auto& layer : gs.layers)
+		{
+			for (GameObject& obj : layer)
+			{
+				drawObject(state, gs, obj, deltaTime);
+			}
+		}
+
+		// swap buffers and present
+		SDL_RenderPresent(state.renderer);
+		prevTime = nowTime;
+	}
+
+	res.unload();
+	cleanup(state);
+	return 0;
+}
+
+bool initialize(SDLState &state)
+{
+	bool initSuccess = true;
+
+	// initializing SDL
+	if (!SDL_Init(SDL_INIT_VIDEO))
+	{
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Error", "Error initializing SDL3", nullptr);
+		initSuccess = false;
+	}
+
+	// create window
+	state.window = SDL_CreateWindow("SDL3 Demo", state.width, state.height, SDL_WINDOW_RESIZABLE);
+	if (!state.window)
+	{
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Error", "Error creating window", state.window);
+		cleanup(state);
+		initSuccess = false;
+	}
+
+	// create renderer
+	state.renderer = SDL_CreateRenderer(state.window, nullptr);
+	if (!state.renderer)
+	{
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Error", "Error creating renderer", state.window);
+		cleanup(state);
+		initSuccess = false;
+	}
+
+	// configure presentation (allows game assets loaded to scale to any resolution)
+	SDL_SetRenderLogicalPresentation(state.renderer, state.logW, state.logH, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+
+	return initSuccess;
+}
+
+// cleanup (on exit)
+void cleanup(SDLState &state)
+{
+	SDL_DestroyRenderer(state.renderer);
+	SDL_DestroyWindow(state.window);
+	SDL_Quit();
+}
+
+void drawObject(const SDLState& state, GameState& gs, GameObject& obj, float deltaTime)
+{
+	// idle.png contains multiple images - this is to isolate each one
+	const float spriteSize = 32;
+	float srcX = obj.currentAnimation != -1
+		? obj.animations[obj.currentAnimation].currentFrame() * spriteSize : 0.0f;
+	SDL_FRect src{
+		.x = srcX,
+		.y = 0,
+		.w = spriteSize,
+		.h = spriteSize
+	};
+
+	// where to draw this sprite (destination)
+	SDL_FRect dst{
+		.x = obj.position.x,
+		.y = obj.position.y,
+		.w = spriteSize,
+		.h = spriteSize
+	};
+
+	SDL_FlipMode flipMode = obj.direction == -1 ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE;
+	SDL_RenderTextureRotated(state.renderer, obj.texture, &src, &dst, 0, nullptr, flipMode);
+}
+
+void update(const SDLState& state, GameState& gs, Resources& res, GameObject& obj, float deltaTime)
+{
+	if (obj.type == ObjectType::player)
+	{
+		float currentDirection = 0;
+		if (state.keys[SDL_SCANCODE_A])
+		{
+			currentDirection += -1;
+		}
+		if (state.keys[SDL_SCANCODE_D])
+		{
+			currentDirection += 1;
+		}
+		if (currentDirection)
+		{
+			obj.direction = currentDirection;
+		}
+
+		switch (obj.data.player.state)
+		{
+			case PlayerState::idle:
+			{
+				if (currentDirection)
+				{
+					obj.data.player.state = PlayerState::running;
+					obj.texture = res.texRun;
+					obj.currentAnimation = res.ANIM_PLAYER_RUN;
+				}
+				else
+				{
+					// deccelerate player movement
+					if (obj.velocity.x)
+					{
+						const float factor = obj.velocity.x > 0 ? -1.5f : 1.5f;
+						float amount = factor * obj.acceleration.x * deltaTime;
+						if (std::abs(obj.velocity.x) < std::abs(amount))
+						{
+							obj.velocity.x = 0;
+						}
+						else
+						{
+							obj.velocity.x += amount;
+						}
+					}
+				}
+				break;
+			}
+			case PlayerState::running:
+			{
+				if (!currentDirection)
+				{
+					obj.data.player.state = PlayerState::idle;
+					obj.texture = res.texIdle;
+					obj.currentAnimation = res.ANIM_PLAYER_IDLE;
+				}
+				break;
+			}
+		}
+
+		// add acceleration to velocity
+		obj.velocity += currentDirection * obj.acceleration * deltaTime; // acceleration per frame
+
+		// clamps player speed
+		if (std::abs(obj.velocity.x) > obj.maxSpeedX)
+		{
+			obj.velocity.x = currentDirection * obj.maxSpeedX;
+		}
+
+		// add velocity to position
+		obj.position += obj.velocity * deltaTime;
+	}
+}
+
+void createTiles(const SDLState& state, GameState& gs, const Resources& res)
+{
+	/*
+		0 - Empty Tile
+		1 - Ground
+		2 - Panel
+		3 - Enemy
+		4 - Player
+		5 - Grass
+		6 - Brick
+	*/
+	short map[MAP_ROWS][MAP_COLS] = {
+		4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	};
+
+	const auto createObject = [&state](int r, int c, SDL_Texture* tex, ObjectType type)
+	{
+		GameObject o;
+		o.type = type;
+		o.position = glm::vec2(
+			c * TILE_SIZE, // horizontal position of each tile
+			state.logH - (MAP_ROWS - r) * TILE_SIZE); // vertical position of each tile
+		o.texture = tex;
+		return o;
+	};
+
+	for (int r = 0; r < MAP_ROWS; r++)
+	{
+		for (int c = 0; c < MAP_COLS; c++)
+		{
+			switch (map[r][c])
+			{
+				case 1: // ground
+				{
+					GameObject o = createObject(r, c, res.texGround, ObjectType::level);
+					gs.layers[LAYER_IDX_LEVEL].push_back(o);
+					break;
+				}
+				case 2: // panel
+				{
+					GameObject o = createObject(r, c, res.texPanel, ObjectType::level);
+					gs.layers[LAYER_IDX_LEVEL].push_back(o);
+					break;
+				}
+				case 4: // player
+				{
+					// create our player
+					GameObject player = createObject(r, c, res.texIdle, ObjectType::player);
+					player.data.player = PlayerData();
+					player.animations = res.playerAnims;
+					player.currentAnimation = res.ANIM_PLAYER_IDLE;
+					player.acceleration = glm::vec2(300, 0);
+					player.maxSpeedX = 100;
+					gs.layers[LAYER_IDX_CHARACTERS].push_back(player);
+					break;
+				}
+			}
+		}
+	}
+}
