@@ -1,6 +1,6 @@
 # Set up:
 
-## Install SDL3 3.3.3+: https://github.com/libsdl-org/SDL/releases
+## Install latest version of SDL3 from source (required for SDL3_mixer): [https://github.com/libsdl-org/SDL/releases](https://github.com/libsdl-org/SDL#)
 
 ## Install latest version of SDL3_image: https://github.com/libsdl-org/SDL_image/releases
 
