@@ -6,4 +6,4 @@
 
 ## Install GLM: https://github.com/g-truc/glm/releases
 
-## Install SDL_mixer from source (required for SDL3_mixer)
+## Install SDL_mixer from source (required for SDL3_mixer): https://github.com/libsdl-org/SDL_mixer/releases
