@@ -1,6 +1,7 @@
 ﻿#include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3_image/SDL_image.h>
+#include <SDL3_mixer/SDL_mixer.h>
 #include "SDL3-platformer.h"
 #include <vector>
 #include <string>
@@ -15,6 +16,7 @@ struct SDLState
 {
 	SDL_Window *window;
 	SDL_Renderer *renderer;
+	MIX_Mixer* mixer;
 	int width, height, logW, logH;
 	const bool* keys;
 
@@ -80,12 +82,23 @@ struct Resources {
 	SDL_Texture *texIdle, *texRun, *texBrick, *texGrass, *texGround, *texPanel, *texSlide, *texBg1, *texBg2, *texBg3,
 		*texBg4, *texBullet, *texBulletHit, *texShoot, *texRunShoot, *texSlideShoot, *texEnemy, *texEnemyHit, *texEnemyDie;
 
+	std::vector<MIX_Audio*> chunks;
+	MIX_Audio *audShoot, *audShootHit, *audWallHit, *audEnemyHit, *audEnemyDie, *audBackground;
+
+
 	SDL_Texture* loadTexture(SDL_Renderer *renderer, const std::string& filepath) // returns SDL_Texture pointers -> holds reference to filepath to the texture we wish to load
 	{
 		SDL_Texture *tex = IMG_LoadTexture(renderer, filepath.c_str()); // SDL_Texture = loaded onto GPU, SDL_Surface = loaded onto system memory; loadTexture() is a C API, thus why we use a c_str()
 		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST); // SDL_SetTextureScaleMode = change most recent texture scaling method, must do this for every texture if you want consistent scaling
 		textures.push_back(tex);
 		return tex;
+	}
+
+	MIX_Audio* loadAudio(MIX_Mixer* mixer, const std::string& filepath)
+	{
+		MIX_Audio* aud = MIX_LoadAudio(mixer, filepath.c_str(), true);
+		chunks.push_back(aud);
+		return aud;
 	}
 
 	void load(SDLState& state) // define animations, load textures, sound files, music, etc.
@@ -125,6 +138,13 @@ struct Resources {
 		texEnemy = loadTexture(state.renderer, "data/enemy.png");
 		texEnemyHit = loadTexture(state.renderer, "data/enemy_hit.png");
 		texEnemyDie = loadTexture(state.renderer, "data/enemy_die.png");
+
+		audShoot = loadAudio(state.mixer, "data/audio/shoot.wav");
+		audShootHit = loadAudio(state.mixer, "data/audio/shoot_hit.wav");
+		audWallHit = loadAudio(state.mixer, "data/audio/wall_hit.wav");
+		audEnemyHit = loadAudio(state.mixer, "data/audio/enemy_hit.wav");
+		audEnemyDie = loadAudio(state.mixer, "data/audio/enemy_die.wav");
+		audBackground = loadAudio(state.mixer, "data/audio/level_1.mp3");
 	}
 
 	void unload()
@@ -132,6 +152,11 @@ struct Resources {
 		for (SDL_Texture* tex : textures) // For Each loop, going through each texture pointer in our textures vector
 		{
 			SDL_DestroyTexture(tex);
+		}
+
+		for (MIX_Audio* aud : chunks)
+		{
+			MIX_DestroyAudio(aud);
 		}
 	}
 };
@@ -167,6 +192,12 @@ int main(int argc, char *argv[])
 	GameState gs(state);
 	createTiles(state, gs, res);
 	uint64_t prevTime = SDL_GetTicks();
+	// start bg music
+	MIX_Track* bgMusic = MIX_CreateTrack(state.mixer);
+	MIX_SetTrackAudio(bgMusic, res.audBackground);
+	MIX_PlayTrack(bgMusic, -1);
+
+
 
 	// start game loop
 	bool running = true;
@@ -328,12 +359,31 @@ bool initialize(SDLState &state)
 	// configure presentation (allows game assets loaded to scale to any resolution)
 	SDL_SetRenderLogicalPresentation(state.renderer, state.logW, state.logH, SDL_LOGICAL_PRESENTATION_LETTERBOX);
 
+	// initializing SDL_mixer
+	if (!MIX_Init())
+	{
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Error", "Error initializing SDL_mixer", state.window);
+		cleanup(state);
+		initSuccess = false;
+	}
+
+	// create mixer
+	state.mixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+	if (!state.mixer)
+	{
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Error", "Error creating mixer", state.window);
+		cleanup(state);
+		initSuccess = false;
+	}
+
 	return initSuccess;
 }
 
 // cleanup (on exit)
 void cleanup(SDLState &state)
 {
+	MIX_DestroyMixer(state.mixer);
+	MIX_Quit();
 	SDL_DestroyRenderer(state.renderer);
 	SDL_DestroyWindow(state.window);
 	SDL_Quit();
