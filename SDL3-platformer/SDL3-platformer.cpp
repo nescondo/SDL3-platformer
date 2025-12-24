@@ -193,9 +193,12 @@ int main(int argc, char *argv[])
 	createTiles(state, gs, res);
 	uint64_t prevTime = SDL_GetTicks();
 	// start bg music
+	SDL_PropertiesID props = SDL_CreateProperties();
+	SDL_SetNumberProperty(props, MIX_PROP_PLAY_LOOPS_NUMBER, -1);
 	MIX_Track* bgMusic = MIX_CreateTrack(state.mixer);
 	MIX_SetTrackAudio(bgMusic, res.audBackground);
-	MIX_PlayTrack(bgMusic, -1);
+	MIX_PlayTrack(bgMusic, props);
+	SDL_DestroyProperties(props);
 
 
 
