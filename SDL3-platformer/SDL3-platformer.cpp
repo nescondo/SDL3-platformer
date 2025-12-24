@@ -85,6 +85,8 @@ struct Resources {
 	std::vector<MIX_Audio*> chunks;
 	MIX_Audio *audShoot, *audShootHit, *audWallHit, *audEnemyHit, *audEnemyDie, *audBackground;
 
+	std::vector<MIX_Track*> tracks;
+
 
 	SDL_Texture* loadTexture(SDL_Renderer *renderer, const std::string& filepath) // returns SDL_Texture pointers -> holds reference to filepath to the texture we wish to load
 	{
@@ -192,15 +194,39 @@ int main(int argc, char *argv[])
 	GameState gs(state);
 	createTiles(state, gs, res);
 	uint64_t prevTime = SDL_GetTicks();
+
 	// start bg music
-	SDL_PropertiesID props = SDL_CreateProperties();
-	SDL_SetNumberProperty(props, MIX_PROP_PLAY_LOOPS_NUMBER, -1);
+	SDL_PropertiesID backgroundMusicProps = SDL_CreateProperties();
+	SDL_PropertiesID soundEffectProps = SDL_CreateProperties();
+
+	SDL_SetNumberProperty(backgroundMusicProps, MIX_PROP_PLAY_LOOPS_NUMBER, -1);
+	SDL_SetNumberProperty(soundEffectProps, MIX_PROP_PLAY_LOOPS_NUMBER, 0);
+
 	MIX_Track* bgMusic = MIX_CreateTrack(state.mixer);
+
+	// setting shooting audio - FIX THIS
+	MIX_Track* shootAudio = MIX_CreateTrack(state.mixer);
+	MIX_Track* shootHitAudio = MIX_CreateTrack(state.mixer);
+	MIX_Track* wallHitAudio = MIX_CreateTrack(state.mixer);
+	MIX_SetTrackAudio(shootAudio, res.audShoot);
+	MIX_SetTrackAudio(shootHitAudio, res.audShootHit);
+	MIX_SetTrackAudio(wallHitAudio, res.audWallHit);
+
+	// setting enemy hit player and enemy die audio - FIX THIS
+	MIX_Track* enemyHitAudio = MIX_CreateTrack(state.mixer);
+	MIX_Track* enemyDieAudio = MIX_CreateTrack(state.mixer);
+	MIX_SetTrackAudio(enemyHitAudio, res.audEnemyHit);
+	MIX_SetTrackAudio(enemyDieAudio, res.audEnemyDie);
+
+	// TO-DO: FIX THIS
+	res.tracks.push_back(shootAudio); // 0
+	res.tracks.push_back(shootHitAudio); // 1
+	res.tracks.push_back(wallHitAudio); // 2
+	res.tracks.push_back(enemyHitAudio); // 3
+	res.tracks.push_back(enemyDieAudio); // 4
+
 	MIX_SetTrackAudio(bgMusic, res.audBackground);
-	MIX_PlayTrack(bgMusic, props);
-	SDL_DestroyProperties(props);
-
-
+	MIX_PlayTrack(bgMusic, backgroundMusicProps);
 
 	// start game loop
 	bool running = true;
@@ -325,6 +351,8 @@ int main(int argc, char *argv[])
 	}
 
 	res.unload();
+	SDL_DestroyProperties(backgroundMusicProps);
+	SDL_DestroyProperties(soundEffectProps);
 	cleanup(state);
 	return 0;
 }
@@ -531,6 +559,9 @@ void update(const SDLState& state, GameState& gs, Resources& res, GameObject& ob
 					{
 						gs.bullets.push_back(bullet);
 					}
+					// TO-DO: FIX THIS
+					SDL_PropertiesID soundEffectProps = SDL_CreateProperties();
+					MIX_PlayTrack(res.tracks[0], soundEffectProps);
 				}
 			}
 			else
@@ -773,6 +804,10 @@ void collisionResponse(const SDLState& state, GameState& gs, Resources& res, SDL
 				if (objB.data.enemy.state != EnemyState::dead)
 				{
 					objA.velocity = glm::vec2(100, 0) * -objA.direction;
+
+					// TO-DO: FIX THIS
+					SDL_PropertiesID soundEffectProps = SDL_CreateProperties();
+					MIX_PlayTrack(res.tracks[3], soundEffectProps);
 				}
 				break;
 			}
@@ -809,7 +844,15 @@ void collisionResponse(const SDLState& state, GameState& gs, Resources& res, SDL
 								d.state = EnemyState::dead;
 								objB.texture = res.texEnemyDie;
 								objB.currentAnimation = res.ANIM_ENEMY_DIE;
+
+								// TO-DO: FIX THIS
+								SDL_PropertiesID soundEffectProps = SDL_CreateProperties();
+								MIX_PlayTrack(res.tracks[4], soundEffectProps);
 							}
+
+							// TO-DO: FIX THIS
+							SDL_PropertiesID soundEffectProps = SDL_CreateProperties();
+							MIX_PlayTrack(res.tracks[1], soundEffectProps);
 						}
 						else
 						{
@@ -826,6 +869,11 @@ void collisionResponse(const SDLState& state, GameState& gs, Resources& res, SDL
 					objA.data.bullet.state = BulletState::colliding;
 					objA.texture = res.texBulletHit;
 					objA.currentAnimation = res.ANIM_BULLET_HIT;
+
+					// TO-DO: FIX THIS
+					SDL_PropertiesID soundEffectProps = SDL_CreateProperties();
+					MIX_PlayTrack(res.tracks[2], soundEffectProps);
+
 					break;
 				}
 			}
